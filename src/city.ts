@@ -54,10 +54,12 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
   // Asphalt is continuous; street pieces are joined flush to avoid visible seams.
   planes('main boulevard',12,980,0,.015,0,asphaltPBR);
   // Junctions are 12 m wide; secondary roads go left/right through dense city blocks.
-  const intersections=[-360,-240,-120,0,120,240,360];
+  const intersections=[-391,-278,-194,-63,0,94,247,367];
+  const parallel=[-346,-207,-91,78,183,332];
+  const crossWidth=(z:number)=>z===0?14:([ -391,-194,94,367].includes(z)?7:10);
   for(const z of intersections){
-    planes('east-west street',960,10,0,.015,z,asphaltPBR);
-    planes('intersection surface',12,10,0,.025,z,asphaltPBR);
+    planes('east-west street',960,crossWidth(z),0,.015,z,asphaltPBR);
+    planes('intersection surface',12,crossWidth(z),0,.025,z,asphaltPBR);
     for(const side of [-1,1])for(let lane=0;lane<2;lane++){
       for(let j=0;j<5;j++){
         // Crosswalk bars are outside the intersection, not in its center.
@@ -81,28 +83,29 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
   }
   for(const side of [-1,1]){
     planes('yellow boundary line',.10,960,side*5.64,.057,0,yellow);
-    box('raised curb',.18,.18,960,side*6.04,.09,0,curb);
+    
   }
 
   // Pavement and curbs stop at crossing streets instead of blocking the roads.
-  const zCuts=[-490,...intersections.map(z=>z-5),...intersections.map(z=>z+5),490].sort((a,b)=>a-b);
+  const zCuts=[-490,...intersections.map(z=>z-crossWidth(z)/2),...intersections.map(z=>z+crossWidth(z)/2),490].sort((a,b)=>a-b);
   for(let i=0;i<zCuts.length-1;i++){
     const z0=zCuts[i],z1=zCuts[i+1],mid=(z0+z1)/2;
-    if(intersections.some(z=>Math.abs(mid-z)<5))continue;
+    if(intersections.some(z=>Math.abs(mid-z)<crossWidth(z)/2))continue;
     for(const side of [-1,1]){
       const x=side*8.1;
       box('sidewalk segment',4,.16,z1-z0,x,.07,mid,pavement);
+      box('raised curb',.18,.18,z1-z0,side*6.04,.09,mid,curb);
       planes('tactile sidewalk strip',.55,z1-z0,side*6.65,.17,mid,yellow);
     }
   }
 
   // Extra parallel streets and walkable blocks create a connected Japanese-style street grid.
-  for(const x of [-230,-120,120,230]){
-    planes('parallel street',10,940,x,.015,0,asphaltPBR);
+  for(const x of parallel){
+    planes('parallel street',(Math.abs(x)>250?6:9),980,x,.015,0,asphaltPBR);
     for(const side of [-1,1]){
       for(let i=0;i<zCuts.length-1;i++){
         const z0=zCuts[i],z1=zCuts[i+1],mid=(z0+z1)/2;
-        if(intersections.some(z=>Math.abs(mid-z)<5))continue;
+        if(intersections.some(z=>Math.abs(mid-z)<crossWidth(z)/2))continue;
         box('parallel sidewalk',2,.15,z1-z0,x+side*6,.07,mid,pavement);
       }
     }
@@ -144,21 +147,34 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
     }
   }
   let buildingId=0;
-  const bands=[[-485,-365],[-355,-245],[-235,-125],[-115,-5],[5,115],[125,235],[245,355],[365,485]];
-  const xBands:[number,number][]=[[-470,-240],[-220,-130],[-110,-12],[12,110],[130,220],[240,470]];
+  const bands:number[][]=[];let last=-485;
+  for(const z of intersections){bands.push([last,z-crossWidth(z)/2-2]);last=z+crossWidth(z)/2+2;}bands.push([last,485]);
+  const xBands:number[][]=[];let left=-480;
+  for(const x of [...parallel,0].sort((a,b)=>a-b)){const margin=x===0?11:8;xBands.push([left,x-margin]);left=x+margin;}xBands.push([left,480]);
+  const park=material('park soil','#738264'),parking=material('parking lot','#53565a'),awning=material('shop awning','#934c42'),sign=material('shop sign','#eee1b6'),ac=material('air conditioner','#b9bcb9');
   for(const [za,zb] of bands)for(const [xa,xb] of xBands){
-    // building lots have alleys, variable widths and height mixes.
-    const minX=xa+5,maxX=xb-5,minZ=za+5,maxZ=zb-5;
-    if(maxX-minX<14||maxZ-minZ<17)continue;
-    for(let z=minZ;z<maxZ-12;){
-      const d=Math.min(14+rng()*12,maxZ-z-4),gap=2.5+rng()*3.5;
-      for(let x=minX;x<maxX-9;){
-        const w=Math.min(10+rng()*16,maxX-x-2),xx=x+w/2,zz=z+d/2;
-        const lvls=(Math.abs(xx)<140?5:3)+Math.floor(rng()*(Math.abs(xx)<140?10:5));
-        makeBuilding(xx,zz,w,d,lvls,buildingId++);
-        x+=w+gap;
+    const minX=xa+2,maxX=xb-2,minZ=za+2,maxZ=zb-2;
+    if(maxX-minX<12||maxZ-minZ<12)continue;
+    const center=(xa+xb)/2, downtown=Math.max(0,1-Math.abs(center)/330);
+    // Some blocks are parks or open parking lots rather than buildings.
+    if(rng()<.13){const isPark=rng()<.55;planes('open lot',maxX-minX,maxZ-minZ,center,.03,(za+zb)/2,isPark?park:parking);
+      if(!isPark)for(let x=minX+3;x<maxX-3;x+=3)planes('parking bay',.1,5,x,.055,minZ+4,white);
+      continue;}
+    for(let z=minZ;z<maxZ-10;){
+      const rowDepth=Math.min(12+rng()*22,maxZ-z-2);
+      for(let x=minX+rng()*5;x<maxX-8;){
+        const w=Math.min(7+rng()*23,maxX-x-1),d=Math.min(rowDepth,8+rng()*rowDepth),xx=x+w/2,zz=z+d/2+rng()*Math.max(0,rowDepth-d);
+        if(rng()>.17){
+          const lvls=1+Math.floor(rng()*(3+downtown*13));
+          makeBuilding(xx,zz,w,d,lvls,buildingId++);
+          const h=lvls*3.05;
+          if(rng()<.65)box('roof utility',w*.32,1.3,d*.28,xx,h+.85,zz,ac);
+          if(lvls>2&&rng()<.65){box('store sign',w*.72,.65,.15,xx,2.8,zz-d/2-.14,sign);box('shop canopy',w*.78,.15,.85,xx,2.5,zz-d/2-.5,awning);}
+          if(lvls>1&&rng()<.5)for(let floor=1;floor<Math.min(lvls,7);floor++){box('balcony slab',w*.7,.16,.55,xx,floor*3.05+.4,zz+d/2+.25,curb);box('balcony railing',w*.7,.65,.06,xx,floor*3.05+.8,zz+d/2+.52,steel);}
+        }
+        x+=w+2+rng()*8;
       }
-      z+=d+gap+1.5;
+      z+=rowDepth+3+rng()*10;
     }
   }
 
@@ -182,7 +198,7 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
   const treeStem=MeshBuilder.CreateCylinder('tree stem template',{height:3.4,diameter:.26,tessellation:7},scene);treeStem.material=trunkMat;treeStem.isVisible=false;
   const treeCrown=MeshBuilder.CreateSphere('tree foliage template',{diameter:3.6,segments:7},scene);treeCrown.material=greenery;treeCrown.isVisible=false;
   let t=0;
-  for(let z=-455;z<=455;z+=23) {
+  for(let z=-455;z<=455;z+=15+rng()*23) {
     if(intersections.some(a=>Math.abs(a-z)<18))continue;
     for(const side of [-1,1]){
       const x=side*9.45,stem=treeStem.createInstance('street tree '+t),crown=treeCrown.createInstance('street foliage '+t);
@@ -190,7 +206,7 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
     }
   }
   // Guardrail and roof utilities, bus-station-like shelters along the boulevard.
-  for(let z=-430;z<=430;z+=65) {
+  for(let z=-430;z<=430;z+=40+rng()*40) {
     if(intersections.some(a=>Math.abs(a-z)<18))continue;
     for(const s of [-1,1]){
       const x=s*9.2;
