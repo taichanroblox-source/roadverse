@@ -54,6 +54,7 @@ metal.reflectionTexture=probe.cubeTexture;
 metal.clearCoat.isEnabled=true;
 metal.clearCoat.intensity=.8;
 const originalVisuals=[car,...car.getChildMeshes()];let externalVisuals:any[]=[];
+const modelStatus=document.createElement('div');modelStatus.style.cssText='position:fixed;top:12px;right:12px;background:#111d;color:white;padding:10px;font:13px sans-serif;z-index:9999';modelStatus.textContent='RV sedan-fix-2 | Loading GLB…';document.body.appendChild(modelStatus);
 let sedanLoaded=false;
 const sedanWheels: {node:TransformNode,baseY:number,side:number,front:boolean}[]=[];
 let sedanRoll=0;
@@ -64,12 +65,16 @@ SceneLoader.ImportMeshAsync('', '/models/', 'executive-sedan.glb',scene).then(re
  for(const [i,name] of ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR'].entries()){
  const n=nodes.find(n=>n.name===name);if(n){n.rotationQuaternion=null;sedanWheels.push({node:n,baseY:n.rotation.y+(i%2?Math.PI:0),side:i%2?-1:1,front:i<2});}}
  externalVisuals=result.meshes.filter(m=>m.getTotalVertices()>0);
- if(!externalVisuals.length){pivot.dispose();return;}
+ if(!externalVisuals.length){pivot.dispose();throw Error('GLB contains no visible geometry');}
  for(const m of externalVisuals){shadows.addShadowCaster(m);m.receiveShadows=true;}
  for(const m of originalVisuals)m.isVisible=false;
- sedanLoaded=true;
+ pivot.parent=null;pivot.position.set(0,0,0);pivot.computeWorldMatrix(true);
+const bounds=pivot.getHierarchyBoundingVectors(true);const size=bounds.max.subtract(bounds.min);const length=Math.max(size.x,size.z);if(!Number.isFinite(length)||length<.00001)throw Error('Invalid model bounds');
+const scale=5.01/length;const center=bounds.min.add(bounds.max).scale(.5);pivot.scaling.setAll(scale);pivot.position.set(-center.x*scale,-bounds.min.y*scale-.75,-center.z*scale);
+const alignment=new TransformNode('sedan alignment',scene);alignment.parent=car;pivot.parent=alignment;if(size.x>size.z)alignment.rotation.y=Math.PI/2;
+sedanLoaded=true;modelStatus.textContent='RV sedan-fix-2 | GLB loaded: '+externalVisuals.length+' meshes';
  const credit=document.createElement('a');credit.textContent='Executive Sedan by vinish.dev · CC BY 4.0';credit.href='https://vinish.dev/free-3d-models/realistic-cars';credit.target='_blank';credit.rel='noopener';credit.style.cssText='position:fixed;bottom:8px;right:12px;color:white;background:#0009;padding:5px;font:11px sans-serif;z-index:20';document.body.appendChild(credit);
-}).catch(e=>(()=>{console.error('Sedan unavailable',e);const msg=document.createElement('div');msg.textContent='3Dモデル読み込み失敗: '+String(e);msg.style.cssText='position:fixed;top:8px;left:8px;background:#222;color:white;padding:10px;z-index:100';document.body.appendChild(msg);})());
+}).catch(e=>(()=>{modelStatus.textContent='RV sedan-fix-2 | ERROR: '+String(e);console.error('Sedan unavailable',e);const msg=document.createElement('div');msg.textContent='3Dモデル読み込み失敗: '+String(e);msg.style.cssText='position:fixed;top:8px;left:8px;background:#222;color:white;padding:10px;z-index:100';document.body.appendChild(msg);})());
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
 function startAudio(){if(audio){void audio.resume();return;}audio=new AudioContext();osc=audio.createOscillator();osc.type='triangle';engineGain=audio.createGain();engineGain.gain.value=0;filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=350;osc.connect(filter).connect(engineGain).connect(audio.destination);osc.start();const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const low=audio.createBiquadFilter();low.type='lowpass';low.frequency.value=500;windGain=audio.createGain();windGain.gain.value=0;noise.connect(low).connect(windGain).connect(audio.destination);noise.start();void audio.resume();}
 window.addEventListener('pointerdown',startAudio);window.addEventListener('keydown',startAudio);
