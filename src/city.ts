@@ -185,6 +185,9 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
       box('streetlight LED',.75,.06,.25,x-s*1,6.87,z,lantern);
     }
   }
+  // Ground slabs unify all peripheral sections so that gaps do not reveal a void.
+  const ground=material('urban ground','#6a706c');
+  planes('city fill ground',998,998,0,-.105,0,ground);
   // One draw call per material / shadow group; the matrix buffer stores varied
   // scales and placements. Shadow casting is limited to the core city for performance.
   for(const [key,batch] of batches) {
@@ -193,8 +196,6 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
     mesh.thinInstanceSetBuffer('matrix',new Float32Array(batch.transforms),16,true);
     if(batch.cast)shadows.addShadowCaster(mesh);
   }
-  // Ground slabs unify all peripheral sections so that gaps do not reveal a void.
-  const ground=material('urban ground','#6a706c');
-  planes('city fill ground',998,998,0,-.105,0,ground);
+
   return {parent,buildings:buildingId,intersections:intersections.length,trees:t};
 }
