@@ -54,7 +54,22 @@ metal.reflectionTexture=probe.cubeTexture;
 metal.clearCoat.isEnabled=true;
 metal.clearCoat.intensity=.8;
 const originalVisuals=[car,...car.getChildMeshes()];let externalVisuals:any[]=[];
-// Temporarily use the procedural road vehicle instead of the display-scene ToyCar asset.
+let sedanLoaded=false;
+const sedanWheels: {node:TransformNode,baseY:number,side:number,front:boolean}[]=[];
+let sedanRoll=0;
+SceneLoader.ImportMeshAsync('', 'https://models.vinish.dev/realistic-cars/', 'executive-sedan.glb',scene).then(result=>{
+ const pivot=new TransformNode('Executive Sedan',scene);pivot.parent=car;pivot.position.y=-.75;
+ for(const n of [...result.meshes,...result.transformNodes])if(!n.parent)n.parent=pivot;
+ const nodes=[...result.meshes,...result.transformNodes];
+ for(const [i,name] of ['Wheel_FL','Wheel_FR','Wheel_RL','Wheel_RR'].entries()){
+ const n=nodes.find(n=>n.name===name);if(n){n.rotationQuaternion=null;sedanWheels.push({node:n,baseY:n.rotation.y+(i%2?Math.PI:0),side:i%2?-1:1,front:i<2});}}
+ externalVisuals=result.meshes.filter(m=>m.getTotalVertices()>0);
+ if(!externalVisuals.length){pivot.dispose();return;}
+ for(const m of externalVisuals){shadows.addShadowCaster(m);m.receiveShadows=true;}
+ for(const m of originalVisuals)m.isVisible=false;
+ sedanLoaded=true;
+ const credit=document.createElement('a');credit.textContent='Executive Sedan by vinish.dev · CC BY 4.0';credit.href='https://vinish.dev/free-3d-models/realistic-cars';credit.target='_blank';credit.rel='noopener';credit.style.cssText='position:fixed;bottom:8px;right:12px;color:white;background:#0009;padding:5px;font:11px sans-serif;z-index:20';document.body.appendChild(credit);
+}).catch(e=>console.warn('Sedan unavailable; using fallback',e));
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
 function startAudio(){if(audio){void audio.resume();return;}audio=new AudioContext();osc=audio.createOscillator();osc.type='triangle';engineGain=audio.createGain();engineGain.gain.value=0;filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=350;osc.connect(filter).connect(engineGain).connect(audio.destination);osc.start();const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const low=audio.createBiquadFilter();low.type='lowpass';low.frequency.value=500;windGain=audio.createGain();windGain.gain.value=0;noise.connect(low).connect(windGain).connect(audio.destination);noise.start();void audio.resume();}
 window.addEventListener('pointerdown',startAudio);window.addEventListener('keydown',startAudio);
@@ -85,7 +100,7 @@ if(velocity.length()>35)velocity.normalize().scaleInPlace(35);
 heading+=turn*Math.min(Math.abs(speed)/5,1)*Math.sign(speed)*dt*.55;
 const previous=car.position.clone();
 const axes=[new Vector3(1,0,0),new Vector3(0,0,1),new Vector3(Math.cos(heading),0,-Math.sin(heading)),new Vector3(Math.sin(heading),0,Math.cos(heading))];
-function contact(pos:Vector3,o:{x:number,z:number,w:number,d:number}){const delta=new Vector3(pos.x-o.x,0,pos.z-o.z);let depth=Infinity,normal=Vector3.Zero();for(const axis of axes){const radius=.95*Math.abs(Vector3.Dot(axis,axes[2]))+2.15*Math.abs(Vector3.Dot(axis,axes[3]));const obstacle=o.w/2*Math.abs(axis.x)+o.d/2*Math.abs(axis.z);const projection=Vector3.Dot(delta,axis);const overlap=radius+obstacle-Math.abs(projection);if(overlap<=0)return null;if(overlap<depth){depth=overlap;normal=axis.scale(projection>=0?1:-1);}}return {depth,normal};}
+function contact(pos:Vector3,o:{x:number,z:number,w:number,d:number}){const delta=new Vector3(pos.x-o.x,0,pos.z-o.z);let depth=Infinity,normal=Vector3.Zero();for(const axis of axes){const radius=(sedanLoaded?1.085:.95)*Math.abs(Vector3.Dot(axis,axes[2]))+(sedanLoaded?2.505:2.15)*Math.abs(Vector3.Dot(axis,axes[3]));const obstacle=o.w/2*Math.abs(axis.x)+o.d/2*Math.abs(axis.z);const projection=Vector3.Dot(delta,axis);const overlap=radius+obstacle-Math.abs(projection);if(overlap<=0)return null;if(overlap<depth){depth=overlap;normal=axis.scale(projection>=0?1:-1);}}return {depth,normal};}
 const steps=Math.max(1,Math.ceil(velocity.length()*dt/.15));
 for(let step=0;step<steps;step++){car.position.addInPlace(velocity.scale(dt/steps));for(const o of obstacles){const hit=contact(car.position,o);if(!hit)continue;car.position.addInPlace(hit.normal.scale(hit.depth+.002));const inward=Vector3.Dot(velocity,hit.normal);if(inward<0){if(inward<-1){const lx=-Vector3.Dot(hit.normal,axes[2]),lz=-Vector3.Dot(hit.normal,axes[3]);dent(lx*.95,lz*2.15);}velocity.subtractInPlace(hit.normal.scale(inward));}}}
 for(const axis of ['x','z'] as const){if(Math.abs(car.position[axis])>490){car.position[axis]=Math.sign(car.position[axis])*490;velocity[axis]=0;}}
@@ -95,8 +110,8 @@ car.rotation.set(pitch,heading,roll);
 for(const wheel of wheels)wheel.rotate(Vector3.Up(),speed*dt/.36);
 const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
 const visuals=externalVisuals.length?externalVisuals:originalVisuals;
-for(const m of visuals)m.isVisible=!cockpit;
-interior.setEnabled(cockpit);
+for(const m of visuals)m.isVisible=sedanLoaded||!cockpit;
+interior.setEnabled(cockpit&&!sedanLoaded);sedanRoll+=speed*dt/.345;for(const w of sedanWheels){w.node.rotation.set(sedanRoll*w.side,w.baseY+(w.front?turn*.35:0),0);}
 const target=cockpit?car.position.add(right.scale(-.38)).add(f.scale(.05)).add(new Vector3(0,.69,0)):car.position.add(f.scale(-7.5)).add(new Vector3(0,2.8,0));
 camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
 camera.setTarget(cockpit?target.add(f.scale(30)):car.position.add(f.scale(5)).add(new Vector3(0,1,0)));
