@@ -1,4 +1,4 @@
-import {Engine,Scene,Vector3,Color3,Color4,MeshBuilder,StandardMaterial,HemisphericLight,DirectionalLight,ShadowGenerator,FreeCamera,PBRMaterial,DynamicTexture,DefaultRenderingPipeline,TransformNode,Mesh,CubeTexture} from '@babylonjs/core';
+import {Engine,Scene,Vector3,Color3,Color4,MeshBuilder,StandardMaterial,HemisphericLight,DirectionalLight,ShadowGenerator,FreeCamera,PBRMaterial,DynamicTexture,DefaultRenderingPipeline,TransformNode,Mesh,CubeTexture,VertexBuffer,VertexData} from '@babylonjs/core';
 const canvas=document.querySelector<HTMLCanvasElement>('#game')!;
 const engine=new Engine(canvas,true);
 const scene=new Scene(engine);scene.clearColor=new Color4(.55,.73,.88,1);
@@ -16,7 +16,11 @@ const metal=new PBRMaterial('metallic blue',scene);metal.albedoColor=new Color3(
 const trim=mat('trim',.06,.07,.08),lamp=mat('lamp',.95,.95,.82),tail=mat('tail',.65,.025,.02);lamp.emissiveColor=new Color3(.35,.35,.25);tail.emissiveColor=new Color3(.3,.01,.01);
 box('terrain',1000,.2,1000,0,-.12,0,grass);box('road',12,.04,900,0,0,0,asphalt);
 for(let z=-440;z<450;z+=12)box('stripe',.13,.01,5,0,.026,z,white);
-const car=box('body',1.9,.65,4.3,2.8,.75,0,metal);shadows.addShadowCaster(car);
+const car=MeshBuilder.CreateBox('body',{width:1.9,height:.65,depth:4.3},scene);car.position.set(2.8,.75,0);car.material=metal;car.receiveShadows=true;
+const shell=MeshBuilder.CreateGround('damage panel',{width:1.9,height:4.3,subdivisions:24,updatable:true},scene);shell.parent=car;shell.position.y=.335;shell.material=metal;
+const original=Array.from(shell.getVerticesData(VertexBuffer.PositionKind)!);
+let damage=0;function dent(localX:number,localZ:number){const p=shell.getVerticesData(VertexBuffer.PositionKind)!;for(let i=0;i<p.length;i+=3){const d=Math.hypot(original[i]-localX,original[i+2]-localZ);p[i+1]=Math.max(-.18,p[i+1]-.045*Math.exp(-d*d*7));}shell.updateVerticesData(VertexBuffer.PositionKind,p);const normals:number[]=[];VertexData.ComputeNormals(p,shell.getIndices()!,normals);shell.updateVerticesData(VertexBuffer.NormalKind,normals);damage=Math.min(100,damage+5);}
+const obstacles:{x:number,z:number,w:number,d:number}[]=[];shadows.addShadowCaster(car);
 const cabin=box('cabin',1.65,.65,2,0,.55,-.2,glass);cabin.parent=car;shadows.addShadowCaster(cabin);
 const wheels:any[]=[];
 for(const x of [-.95,.95])for(const z of [-1.35,1.35]){const wheel=MeshBuilder.CreateCylinder('wheel',{diameter:.72,height:.28,tessellation:24},scene);wheel.rotation.z=Math.PI/2;wheel.parent=car;wheel.position.set(x,-.35,z);wheel.material=rubber;shadows.addShadowCaster(wheel);wheels.push(wheel);}
@@ -30,7 +34,7 @@ const crown=MeshBuilder.CreateSphere('tree crown',{diameter:4,segments:8},scene)
 for(let i=0;i<240;i++){const x=(random()>.5?1:-1)*(16+random()*400),z=random()*850-425;const a=trunk.createInstance('trunk'+i),b=crown.createInstance('crown'+i);a.position.set(x,1.5,z);b.position.set(x,4,z);b.scaling.set(1,1.3,1);a.isVisible=true;b.isVisible=true;}
 for(let z=-420;z<420;z+=40){for(const side of [-1,1]){const pole=box('pole',.15,6,.15,side*8,3,z,trim);const arm=box('street lamp',1.5,.12,.25,side*7.4,6,z,lamp);}}
 for(const side of [-1,1])box('road edge',.12,.012,900,side*5.7,.027,0,white);
-for(let i=0;i<35;i++){const x=(random()>.5?1:-1)*(35+random()*100),z=200+random()*210,h=5+random()*25;box('building',10+random()*10,h,12,x,h/2,z,concrete);}
+for(let i=0;i<35;i++){const x=(random()>.5?1:-1)*(35+random()*100),z=200+random()*210,h=5+random()*25;const w=10+random()*10;box('building',w,h,12,x,h/2,z,concrete);obstacles.push({x,z,w,d:12});}
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
 function startAudio(){if(audio){void audio.resume();return;}audio=new AudioContext();osc=audio.createOscillator();osc.type='triangle';engineGain=audio.createGain();engineGain.gain.value=0;filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=350;osc.connect(filter).connect(engineGain).connect(audio.destination);osc.start();const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const low=audio.createBiquadFilter();low.type='lowpass';low.frequency.value=500;windGain=audio.createGain();windGain.gain.value=0;noise.connect(low).connect(windGain).connect(audio.destination);noise.start();void audio.resume();}
 window.addEventListener('pointerdown',startAudio);window.addEventListener('keydown',startAudio);
@@ -54,7 +58,7 @@ velocity.scaleInPlace(Math.exp(-dt*(slide?1.2:.15)));
 velocity.subtractInPlace(right.scale(lateral*(1-Math.exp(-dt*(slide?1.5:7)))));
 if(velocity.length()>35)velocity.normalize().scaleInPlace(35);
 heading+=turn*Math.min(Math.abs(speed)/5,1)*Math.sign(speed)*dt*.55;
-car.position.addInPlace(velocity.scale(dt));
+const previous=car.position.clone();car.position.addInPlace(velocity.scale(dt));for(const o of obstacles){if(Math.abs(car.position.x-o.x)<o.w/2+1.8&&Math.abs(car.position.z-o.z)<o.d/2+1.8){if(velocity.length()>.4)dent(0,2);car.position.copyFrom(previous);velocity.set(0,0,0);break;}}
 for(const axis of ['x','z'] as const){if(Math.abs(car.position[axis])>490){car.position[axis]=Math.sign(car.position[axis])*490;velocity[axis]=0;}}
 roll+=(-turn*Math.min(Math.abs(speed)/20,1)*.08-roll)*(1-Math.exp(-dt*6));
 pitch+=(-acceleration*.006-pitch)*(1-Math.exp(-dt*5));
@@ -64,5 +68,5 @@ const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
 const target=car.position.add(f.scale(cockpit?1:-9)).add(new Vector3(0,cockpit?1:4,0));
 camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
 camera.setTarget(car.position.add(f.scale(cockpit?30:5)).add(new Vector3(0,1,0)));
-hud.textContent=Math.round(velocity.length()*3.6)+' km/h | '+Math.round(engine.getFps())+' FPS'+(Math.abs(lateral)>2?' | SLIDE':'');
+hud.textContent=Math.round(velocity.length()*3.6)+' km/h | '+Math.round(engine.getFps())+' FPS | DAMAGE '+damage+'%'+(Math.abs(lateral)>2?' | SLIDE':'');
 if(audio&&osc&&engineGain&&windGain&&filter){const t=audio.currentTime;osc.frequency.setTargetAtTime(38+Math.abs(speed)*3,t,.12);filter.frequency.setTargetAtTime(250+Math.abs(speed)*18,t,.12);engineGain.gain.setTargetAtTime(throttle?.055:.025,t,.12);windGain.gain.setTargetAtTime(Math.min(.045,velocity.length()*.0013),t,.15);}scene.render();});window.addEventListener('resize',()=>engine.resize());
