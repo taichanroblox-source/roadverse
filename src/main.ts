@@ -49,6 +49,24 @@ const modelStatus=document.createElement('div');modelStatus.style.cssText='posit
 let sedanLoaded=false;
 const sedanWheels: {node:TransformNode,baseY:number,side:number,front:boolean}[]=[];
 let sedanRoll=0;
+const suspension=[0,0,0,0], suspensionVelocity=[0,0,0,0], wheelSpin=[0,0,0,0];
+const deformable:{mesh:Mesh,rest:Float32Array}[]=[];
+function deformBody(x:number,z:number,strength:number){
+ for(const {mesh,rest} of deformable){
+ const p=mesh.getVerticesData(VertexBuffer.PositionKind);if(!p)continue;
+ const world=mesh.computeWorldMatrix(true), inverse=world.clone().invert();
+ const carInverse=car.computeWorldMatrix(true).clone().invert();
+ for(let i=0;i<p.length;i+=3){
+ const v=Vector3.TransformCoordinates(Vector3.TransformCoordinates(new Vector3(p[i],p[i+1],p[i+2]),world),carInverse);
+ const weight=Math.exp(-((v.x-x)**2+(v.z-z)**2)*2.5)*strength;
+ v.x-=Math.sign(x)*weight*.12;v.z-=Math.sign(z)*weight*.22;
+ const q=Vector3.TransformCoordinates(Vector3.TransformCoordinates(v,car.getWorldMatrix()),inverse);
+ p[i]=q.x;p[i+1]=q.y;p[i+2]=q.z;
+ }
+ mesh.updateVerticesData(VertexBuffer.PositionKind,p,true);
+ const indices=mesh.getIndices();if(indices){const n:number[]=[];VertexData.ComputeNormals(p,indices,n);mesh.updateVerticesData(VertexBuffer.NormalKind,n);}
+ }
+}
 SceneLoader.ImportMeshAsync('', '/models/', 'executive-sedan.glb',scene).then(result=>{
  const pivot=new TransformNode('Executive Sedan',scene);pivot.parent=car;pivot.position.y=-.75;
  for(const n of [...result.meshes,...result.transformNodes])if(!n.parent)n.parent=pivot;
@@ -63,6 +81,13 @@ SceneLoader.ImportMeshAsync('', '/models/', 'executive-sedan.glb',scene).then(re
 const bounds=pivot.getHierarchyBoundingVectors(true);const size=bounds.max.subtract(bounds.min);const length=Math.max(size.x,size.z);if(!Number.isFinite(length)||length<.00001)throw Error('Invalid model bounds');
 const scale=5.01/length;const center=bounds.min.add(bounds.max).scale(.5);pivot.scaling.setAll(scale);pivot.position.set(-center.x*scale,-bounds.min.y*scale-.75,-center.z*scale);
 const alignment=new TransformNode('sedan alignment',scene);alignment.parent=car;pivot.parent=alignment;if(size.x>size.z)alignment.rotation.y=Math.PI/2;
+for(const m of externalVisuals){
+ if(!(m instanceof Mesh)||sedanWheels.some(w=>m===w.node||m.isDescendantOf(w.node)))continue;
+ const p=m.getVerticesData(VertexBuffer.PositionKind);if(!p)continue;
+ m.makeGeometryUnique();m.setVerticesData(VertexBuffer.PositionKind,p,true);
+ const normals=m.getVerticesData(VertexBuffer.NormalKind);if(normals)m.setVerticesData(VertexBuffer.NormalKind,normals,true);
+ deformable.push({mesh:m,rest:new Float32Array(p)});
+}
 sedanLoaded=true;modelStatus.textContent='RV sedan-fix-2 | GLB loaded: '+externalVisuals.length+' meshes';
  const credit=document.createElement('a');credit.textContent='Executive Sedan by vinish.dev · CC BY 4.0';credit.href='https://vinish.dev/free-3d-models/realistic-cars';credit.target='_blank';credit.rel='noopener';credit.style.cssText='position:fixed;bottom:8px;right:12px;color:white;background:#0009;padding:5px;font:11px sans-serif;z-index:20';document.body.appendChild(credit);
 }).catch(e=>(()=>{modelStatus.textContent='RV sedan-fix-2 | ERROR: '+String(e);console.error('Sedan unavailable',e);const msg=document.createElement('div');msg.textContent='3Dモデル読み込み失敗: '+String(e);msg.style.cssText='position:fixed;top:8px;left:8px;background:#222;color:white;padding:10px;z-index:100';document.body.appendChild(msg);})());
@@ -93,7 +118,17 @@ for(let i=0;i<physicsSteps;i++){
  right=new Vector3(Math.cos(heading),0,-Math.sin(heading));
  speed=Vector3.Dot(velocity,forward);
  const slip=Vector3.Dot(velocity,right);
- const drive=throttle?3.6:0;
+ let traction=0;
+ for(let j=0;j<4;j++){
+ const front=j<2, side=j%2===0?-1:1;
+ const target=(front?-1:1)*acceleration*.006+side*turn*Math.min(Math.abs(speed),20)*.002;
+ suspensionVelocity[j]+=(target-suspension[j])*90*h-suspensionVelocity[j]*12*h;
+ suspension[j]+=suspensionVelocity[j]*h;
+ const load=Math.max(.35,1+suspension[j]*5);
+ traction+=Math.min(load,1.2)*(slide&&!front?.35:1)/4;
+ wheelSpin[j]+=speed*h/.345;
+ }
+ const drive=throttle?3.6*traction:0;
  const braking=brake?Math.min(Math.abs(speed)/Math.max(h,.001),6)*Math.sign(speed):0;
  acceleration=drive-braking-.018*speed*Math.abs(speed)-.12*Math.sign(speed);
  if(brake&&Math.abs(speed)<.15&&!throttle)velocity.setAll(0);
@@ -109,7 +144,7 @@ const previous=car.position.clone();
 const axes=[new Vector3(1,0,0),new Vector3(0,0,1),new Vector3(Math.cos(heading),0,-Math.sin(heading)),new Vector3(Math.sin(heading),0,Math.cos(heading))];
 function contact(pos:Vector3,o:{x:number,z:number,w:number,d:number}){const delta=new Vector3(pos.x-o.x,0,pos.z-o.z);let depth=Infinity,normal=Vector3.Zero();for(const axis of axes){const radius=(sedanLoaded?1.085:.95)*Math.abs(Vector3.Dot(axis,axes[2]))+(sedanLoaded?2.505:2.15)*Math.abs(Vector3.Dot(axis,axes[3]));const obstacle=o.w/2*Math.abs(axis.x)+o.d/2*Math.abs(axis.z);const projection=Vector3.Dot(delta,axis);const overlap=radius+obstacle-Math.abs(projection);if(overlap<=0)return null;if(overlap<depth){depth=overlap;normal=axis.scale(projection>=0?1:-1);}}return {depth,normal};}
 const steps=Math.max(1,Math.ceil(velocity.length()*dt/.15));
-for(let step=0;step<steps;step++){car.position.addInPlace(velocity.scale(dt/steps));for(const o of obstacles){if(Math.abs(car.position.x-o.x)>o.w*.5+3||Math.abs(car.position.z-o.z)>o.d*.5+4)continue;const hit=contact(car.position,o);if(!hit)continue;car.position.addInPlace(hit.normal.scale(hit.depth+.002));const inward=Vector3.Dot(velocity,hit.normal);if(inward<0){if(inward<-1){const lx=-Vector3.Dot(hit.normal,axes[2]),lz=-Vector3.Dot(hit.normal,axes[3]);dent(lx*.95,lz*2.15);}velocity.subtractInPlace(hit.normal.scale(inward));}}}
+for(let step=0;step<steps;step++){car.position.addInPlace(velocity.scale(dt/steps));for(const o of obstacles){if(Math.abs(car.position.x-o.x)>o.w*.5+3||Math.abs(car.position.z-o.z)>o.d*.5+4)continue;const hit=contact(car.position,o);if(!hit)continue;car.position.addInPlace(hit.normal.scale(hit.depth+.002));const inward=Vector3.Dot(velocity,hit.normal);if(inward<0){if(inward<-1){const lx=-Vector3.Dot(hit.normal,axes[2]),lz=-Vector3.Dot(hit.normal,axes[3]);dent(lx*.95,lz*2.15);deformBody(lx*1.05,lz*2.35,Math.min(1,Math.abs(inward)/12));}velocity.subtractInPlace(hit.normal.scale(inward));}}}
 for(const axis of ['x','z'] as const){if(Math.abs(car.position[axis])>490){car.position[axis]=Math.sign(car.position[axis])*490;velocity[axis]=0;}}
 const rollTarget=-turn*Math.min(Math.abs(speed)/15,1)*.055;
 const pitchTarget=-acceleration*.008;
@@ -120,7 +155,7 @@ for(const wheel of wheels)wheel.rotate(Vector3.Up(),speed*dt/.36);
 const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
 const visuals=externalVisuals.length?externalVisuals:originalVisuals;
 for(const m of visuals)m.isVisible=sedanLoaded||!cockpit;
-interior.setEnabled(cockpit&&!sedanLoaded);sedanRoll+=speed*dt/.345;for(const w of sedanWheels){w.node.rotation.set(sedanRoll*w.side,w.baseY+(w.front?turn*.35:0),0);}
+interior.setEnabled(cockpit&&!sedanLoaded);sedanRoll+=speed*dt/.345;for(const [i,w] of sedanWheels.entries()){w.node.rotation.set(wheelSpin[i]*w.side,w.baseY+(w.front?turn*.35:0),0);}
 const target=cockpit?car.position.add(right.scale(-.38)).add(f.scale(.05)).add(new Vector3(0,.69,0)):car.position.add(f.scale(-7.5)).add(new Vector3(0,2.8,0));
 camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
 camera.setTarget(cockpit?target.add(f.scale(30)):car.position.add(f.scale(5)).add(new Vector3(0,1,0)));
