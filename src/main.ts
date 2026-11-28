@@ -1,4 +1,5 @@
-import {Engine,Scene,Vector3,Color3,Color4,MeshBuilder,StandardMaterial,HemisphericLight,DirectionalLight,ShadowGenerator,FreeCamera,PBRMaterial,DynamicTexture,DefaultRenderingPipeline,TransformNode,Mesh,CubeTexture,VertexBuffer,VertexData} from '@babylonjs/core';
+import '@babylonjs/loaders/glTF';
+import {Engine,Scene,Vector3,Color3,Color4,MeshBuilder,StandardMaterial,HemisphericLight,DirectionalLight,ShadowGenerator,FreeCamera,PBRMaterial,DynamicTexture,DefaultRenderingPipeline,TransformNode,Mesh,CubeTexture,VertexBuffer,VertexData,SceneLoader,ReflectionProbe} from '@babylonjs/core';
 const canvas=document.querySelector<HTMLCanvasElement>('#game')!;
 const engine=new Engine(canvas,true);
 const scene=new Scene(engine);scene.clearColor=new Color4(.76,.79,.81,1);
@@ -42,6 +43,38 @@ for(let i=0;i<35;i++){const x=(random()>.5?1:-1)*(35+random()*100),z=200+random(
 const pavement=mat('pavement',.48,.47,.43),siding=mat('siding',.67,.58,.35),roofMat=mat('roof shingles',.19,.18,.17),windowMat=mat('house glass',.19,.25,.28);
 const sidingTex=new DynamicTexture('siding texture',256,scene,false);const sc=sidingTex.getContext();sc.fillStyle='#c6b58c';sc.fillRect(0,0,256,256);for(let y=0;y<256;y+=12){sc.fillStyle='#85775e';sc.fillRect(0,y,256,2);}sidingTex.update();siding.diffuseTexture=sidingTex;
 for(const side of [-1,1]){box('sidewalk',2,.15,900,side*7,.06,0,pavement);box('curb',.2,.2,900,side*6.05,.08,0,pavement);for(let z=-180;z<=160;z+=32){const x=side*19;const house=box('house',10,5,12,x,2.5,z,siding);shadows.addShadowCaster(house);obstacles.push({x,z,w:10,d:12});for(const slope of [-1,1]){const roof=box('roof',6,.2,13,x+slope*2.6,6,z,roofMat);roof.rotation.z=-slope*.38;shadows.addShadowCaster(roof);}for(const dz of [-4,0,4]){const frame=box('window frame',.14,1.5,1.65,x-side*5.04,3,z+dz,white);box('window',.16,1.25,1.4,x-side*5.12,3,z+dz,windowMat);}box('driveway',9,.035,3,side*11,.02,z,pavement);}}
+// Public-domain Khronos ToyCar, Guido Odendahl and Eric Chadwick (CC0).
+scene.environmentTexture=CubeTexture.CreateFromPrefilteredData('https://playground.babylonjs.com/textures/environment.env',scene);
+scene.environmentIntensity=.85;
+const probe=new ReflectionProbe('local scenery',128,scene);
+probe.refreshRate=30;
+probe.renderList=scene.meshes.filter(m=>m!==car&&!m.isDescendantOf(car)&&m.isVisible);
+probe.attachToMesh(car);
+metal.reflectionTexture=probe.cubeTexture;
+metal.clearCoat.isEnabled=true;
+metal.clearCoat.intensity=.8;
+const originalVisuals=[car,...car.getChildMeshes()];
+SceneLoader.ImportMeshAsync('', 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/', 'ToyCar.glb',scene).then(result=>{
+ const root=new TransformNode('external vehicle',scene);
+ for(const m of result.meshes){if(!m.parent)m.parent=root;}
+ for(const n of result.transformNodes){if(!n.parent)n.parent=root;}
+ for(const c of result.animationGroups)c.stop();
+ root.computeWorldMatrix(true);
+ const bounds=root.getHierarchyBoundingVectors(true);
+ const size=bounds.max.subtract(bounds.min);
+ if(!Number.isFinite(size.z)||Math.max(size.x,size.z)<.00001){root.dispose();return;}
+ const scale=4.3/Math.max(size.x,size.z);
+ const pivot=new TransformNode('vehicle alignment',scene);
+ root.parent=pivot;
+ const center=bounds.min.add(bounds.max).scale(.5);
+ root.scaling.setAll(scale);
+ root.position.set(-center.x*scale,-bounds.min.y*scale-.70,-center.z*scale);
+ if(size.x>size.z)pivot.rotation.y=Math.PI/2;
+ pivot.parent=car;
+ for(const m of result.meshes){if(m.getTotalVertices()>0){shadows.addShadowCaster(m);m.receiveShadows=true;if(m.material instanceof PBRMaterial){m.material.reflectionTexture=probe.cubeTexture;}}}
+ for(const m of originalVisuals)m.isVisible=false;
+ // Keep the original collision root and damage calculation active.
+}).catch(e=>console.warn('External model unavailable; keeping procedural car',e));
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
 function startAudio(){if(audio){void audio.resume();return;}audio=new AudioContext();osc=audio.createOscillator();osc.type='triangle';engineGain=audio.createGain();engineGain.gain.value=0;filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=350;osc.connect(filter).connect(engineGain).connect(audio.destination);osc.start();const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const low=audio.createBiquadFilter();low.type='lowpass';low.frequency.value=500;windGain=audio.createGain();windGain.gain.value=0;noise.connect(low).connect(windGain).connect(audio.destination);noise.start();void audio.resume();}
 window.addEventListener('pointerdown',startAudio);window.addEventListener('keydown',startAudio);
