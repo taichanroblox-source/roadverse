@@ -83,7 +83,11 @@ velocity.scaleInPlace(Math.exp(-dt*(slide?1.2:.15)));
 velocity.subtractInPlace(right.scale(lateral*(1-Math.exp(-dt*(slide?1.5:7)))));
 if(velocity.length()>35)velocity.normalize().scaleInPlace(35);
 heading+=turn*Math.min(Math.abs(speed)/5,1)*Math.sign(speed)*dt*.55;
-const previous=car.position.clone();car.position.addInPlace(velocity.scale(dt));for(const o of obstacles){if(Math.abs(car.position.x-o.x)<o.w/2+1.8&&Math.abs(car.position.z-o.z)<o.d/2+1.8){if(velocity.length()>.4)dent(0,2);car.position.copyFrom(previous);velocity.set(0,0,0);break;}}
+const previous=car.position.clone();
+const axes=[new Vector3(1,0,0),new Vector3(0,0,1),new Vector3(Math.cos(heading),0,-Math.sin(heading)),new Vector3(Math.sin(heading),0,Math.cos(heading))];
+function contact(pos:Vector3,o:{x:number,z:number,w:number,d:number}){const delta=new Vector3(pos.x-o.x,0,pos.z-o.z);let depth=Infinity,normal=Vector3.Zero();for(const axis of axes){const radius=.95*Math.abs(Vector3.Dot(axis,axes[2]))+2.15*Math.abs(Vector3.Dot(axis,axes[3]));const obstacle=o.w/2*Math.abs(axis.x)+o.d/2*Math.abs(axis.z);const projection=Vector3.Dot(delta,axis);const overlap=radius+obstacle-Math.abs(projection);if(overlap<=0)return null;if(overlap<depth){depth=overlap;normal=axis.scale(projection>=0?1:-1);}}return {depth,normal};}
+const steps=Math.max(1,Math.ceil(velocity.length()*dt/.15));
+for(let step=0;step<steps;step++){car.position.addInPlace(velocity.scale(dt/steps));for(const o of obstacles){const hit=contact(car.position,o);if(!hit)continue;car.position.addInPlace(hit.normal.scale(hit.depth+.002));const inward=Vector3.Dot(velocity,hit.normal);if(inward<0){if(inward<-1){const lx=-Vector3.Dot(hit.normal,axes[2]),lz=-Vector3.Dot(hit.normal,axes[3]);dent(lx*.95,lz*2.15);}velocity.subtractInPlace(hit.normal.scale(inward));}}}
 for(const axis of ['x','z'] as const){if(Math.abs(car.position[axis])>490){car.position[axis]=Math.sign(car.position[axis])*490;velocity[axis]=0;}}
 roll+=(-turn*Math.min(Math.abs(speed)/20,1)*.08-roll)*(1-Math.exp(-dt*6));
 pitch+=(-acceleration*.006-pitch)*(1-Math.exp(-dt*5));
