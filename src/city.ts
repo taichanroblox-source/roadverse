@@ -1,4 +1,4 @@
-import { Scene, MeshBuilder, StandardMaterial, Color3, Vector3, ShadowGenerator, TransformNode, Matrix, Quaternion } from '@babylonjs/core';
+import { Scene, MeshBuilder, StandardMaterial, PBRMaterial, DynamicTexture, Color3, Vector3, ShadowGenerator, TransformNode, Matrix, Quaternion } from '@babylonjs/core';
 
 export type Collider = { x:number; z:number; w:number; d:number };
 type SeedRandom = () => number;
@@ -13,6 +13,20 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
     const m=new StandardMaterial(name,scene);m.diffuseColor=Color3.FromHexString(hex);m.specularColor=new Color3(.09,.09,.09);
     materials.set(key,m);return m;
   }
+  // A physically based road with procedural fine-grain color variation.
+  // Kept self-contained: no external texture host is required at runtime.
+  const asphaltPBR=new PBRMaterial('micro-textured asphalt',scene);
+  asphaltPBR.albedoColor=new Color3(.48,.49,.50);
+  asphaltPBR.metallic=0;asphaltPBR.roughness=.92;
+  const roadTex=new DynamicTexture('asphalt mineral grain',512,scene,false);
+  const ctx=roadTex.getContext(),image=ctx.createImageData(512,512),pixels=image.data;
+  const noise=seeded(9572);
+  for(let p=0;p<pixels.length;p+=4){
+    const n=43+Math.floor(noise()*26);
+    pixels[p]=n;pixels[p+1]=n+1;pixels[p+2]=n+2;pixels[p+3]=255;
+  }
+  ctx.putImageData(image,0,0);roadTex.update();
+  roadTex.uScale=8;roadTex.vScale=40;asphaltPBR.albedoTexture=roadTex;
   const road=material('asphalt dark','#383b40'),pavement=material('sidewalk slabs','#858681'),curb=material('curbstone','#b7b4ad'),
     white=material('road paint white','#e6e5d8'),yellow=material('road paint yellow','#d6a93d'),
     blockMat=material('road patch','#45464a'),steel=material('street furniture metal','#444a50'),
@@ -25,25 +39,25 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
 
   // Batch non-interactive city cubes by material into GPU thin instances. Tens of thousands
   // of individual Babylon meshes would otherwise overwhelm draw-call performance.
-  const batches=new Map<string,{material:StandardMaterial,cast:boolean,transforms:number[]}>();
-  function box(name:string,w:number,h:number,d:number,x:number,y:number,z:number,mat:StandardMaterial,cast=false) {
+  const batches=new Map<string,{material:StandardMaterial|PBRMaterial,cast:boolean,transforms:number[]}>();
+  function box(name:string,w:number,h:number,d:number,x:number,y:number,z:number,mat:StandardMaterial|PBRMaterial,cast=false) {
     const key=mat.name+'|'+(cast?'shadow':'plain');
     let b=batches.get(key);
     if(!b){b={material:mat,cast,transforms:[]};batches.set(key,b);}
     const transform=Matrix.Compose(new Vector3(w,h,d),Quaternion.Identity(),new Vector3(x,y,z));
     for(const number of transform.m)b.transforms.push(number);
   }
-  function planes(n:string,w:number,d:number,x:number,y:number,z:number,m:StandardMaterial) {
+  function planes(n:string,w:number,d:number,x:number,y:number,z:number,m:StandardMaterial|PBRMaterial) {
     return box(n,w,.018,d,x,y,z,m);
   }
 
   // Asphalt is continuous; street pieces are joined flush to avoid visible seams.
-  planes('main boulevard',12,980,0,.015,0,road);
+  planes('main boulevard',12,980,0,.015,0,asphaltPBR);
   // Junctions are 12 m wide; secondary roads go left/right through dense city blocks.
   const intersections=[-360,-240,-120,0,120,240,360];
   for(const z of intersections){
-    planes('east-west street',960,10,0,.015,z,road);
-    planes('intersection surface',12,10,0,.025,z,road);
+    planes('east-west street',960,10,0,.015,z,asphaltPBR);
+    planes('intersection surface',12,10,0,.025,z,asphaltPBR);
     for(const side of [-1,1])for(let lane=0;lane<2;lane++){
       for(let j=0;j<5;j++){
         // Crosswalk bars are outside the intersection, not in its center.
@@ -84,7 +98,7 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
 
   // Extra parallel streets and walkable blocks create a connected Japanese-style street grid.
   for(const x of [-230,-120,120,230]){
-    planes('parallel street',10,940,x,.015,0,road);
+    planes('parallel street',10,940,x,.015,0,asphaltPBR);
     for(const side of [-1,1]){
       for(let i=0;i<zCuts.length-1;i++){
         const z0=zCuts[i],z1=zCuts[i+1],mid=(z0+z1)/2;
