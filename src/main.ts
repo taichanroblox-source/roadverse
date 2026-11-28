@@ -128,9 +128,9 @@ for(let i=0;i<physicsSteps;i++){
  traction+=Math.min(load,1.2)*(slide&&!front?.35:1)/4;
  wheelSpin[j]+=speed*h/.345;
  }
- const reversing=brake&&!throttle&&speed<=.15;
+ const reversing=keys.has('r')&&!brake&&!throttle&&speed<=.15;
  const drive=throttle?3.6*traction:reversing&&speed>-5?-2.2*traction:0;
- const braking=brake&&!reversing?Math.min(Math.abs(speed)/Math.max(h,.001),6)*Math.sign(speed):0;
+ const braking=brake?Math.min(Math.abs(speed)/Math.max(h,.001),6)*Math.sign(speed):0;
  acceleration=drive-braking-.018*speed*Math.abs(speed)-.12*Math.sign(speed);
  if(brake&&!reversing&&Math.abs(speed)<.15&&!throttle)velocity.setAll(0);
  else velocity.addInPlace(forward.scale(acceleration*h));
