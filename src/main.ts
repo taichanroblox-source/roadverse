@@ -54,27 +54,7 @@ metal.reflectionTexture=probe.cubeTexture;
 metal.clearCoat.isEnabled=true;
 metal.clearCoat.intensity=.8;
 const originalVisuals=[car,...car.getChildMeshes()];let externalVisuals:any[]=[];
-SceneLoader.ImportMeshAsync('', 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/', 'ToyCar.glb',scene).then(result=>{
- const root=new TransformNode('external vehicle',scene);
- for(const m of result.meshes){if(!m.parent)m.parent=root;}
- for(const n of result.transformNodes){if(!n.parent)n.parent=root;}
- for(const c of result.animationGroups)c.stop();
- root.computeWorldMatrix(true);
- const bounds=root.getHierarchyBoundingVectors(true);
- const size=bounds.max.subtract(bounds.min);
- if(!Number.isFinite(size.z)||Math.max(size.x,size.z)<.00001){root.dispose();return;}
- const scale=4.3/Math.max(size.x,size.z);
- const pivot=new TransformNode('vehicle alignment',scene);
- root.parent=pivot;
- const center=bounds.min.add(bounds.max).scale(.5);
- root.scaling.setAll(scale);
- root.position.set(-center.x*scale,-bounds.min.y*scale-.70,-center.z*scale);
- if(size.x>size.z)pivot.rotation.y=Math.PI/2;
- pivot.parent=car;
- for(const m of result.meshes){if(m.getTotalVertices()>0){shadows.addShadowCaster(m);m.receiveShadows=true;if(m.material instanceof PBRMaterial){m.material.reflectionTexture=probe.cubeTexture;}}}
- for(const m of originalVisuals)m.isVisible=false;externalVisuals=result.meshes.filter(m=>m.getTotalVertices()>0);
- // Keep the original collision root and damage calculation active.
-}).catch(e=>console.warn('External model unavailable; keeping procedural car',e));
+// Temporarily use the procedural road vehicle instead of the display-scene ToyCar asset.
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
 function startAudio(){if(audio){void audio.resume();return;}audio=new AudioContext();osc=audio.createOscillator();osc.type='triangle';engineGain=audio.createGain();engineGain.gain.value=0;filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=350;osc.connect(filter).connect(engineGain).connect(audio.destination);osc.start();const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const low=audio.createBiquadFilter();low.type='lowpass';low.frequency.value=500;windGain=audio.createGain();windGain.gain.value=0;noise.connect(low).connect(windGain).connect(audio.destination);noise.start();void audio.resume();}
 window.addEventListener('pointerdown',startAudio);window.addEventListener('keydown',startAudio);
