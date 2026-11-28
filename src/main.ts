@@ -53,7 +53,7 @@ probe.attachToMesh(car);
 metal.reflectionTexture=probe.cubeTexture;
 metal.clearCoat.isEnabled=true;
 metal.clearCoat.intensity=.8;
-const originalVisuals=[car,...car.getChildMeshes()];
+const originalVisuals=[car,...car.getChildMeshes()];let externalVisuals:any[]=[];
 SceneLoader.ImportMeshAsync('', 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ToyCar/glTF-Binary/', 'ToyCar.glb',scene).then(result=>{
  const root=new TransformNode('external vehicle',scene);
  for(const m of result.meshes){if(!m.parent)m.parent=root;}
@@ -72,7 +72,7 @@ SceneLoader.ImportMeshAsync('', 'https://raw.githubusercontent.com/KhronosGroup/
  if(size.x>size.z)pivot.rotation.y=Math.PI/2;
  pivot.parent=car;
  for(const m of result.meshes){if(m.getTotalVertices()>0){shadows.addShadowCaster(m);m.receiveShadows=true;if(m.material instanceof PBRMaterial){m.material.reflectionTexture=probe.cubeTexture;}}}
- for(const m of originalVisuals)m.isVisible=false;
+ for(const m of originalVisuals)m.isVisible=false;externalVisuals=result.meshes.filter(m=>m.getTotalVertices()>0);
  // Keep the original collision root and damage calculation active.
 }).catch(e=>console.warn('External model unavailable; keeping procedural car',e));
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
@@ -83,6 +83,11 @@ const keys=new Set<string>();let cockpit=false,speed=0;let velocity=Vector3.Zero
 window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys.add(k);if(k==='c'&&!e.repeat)cockpit=!cockpit;});
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());
 const hud=document.querySelector('#hud')!;
+const interior=new TransformNode('cockpit interior',scene);interior.parent=car;
+const dash=box('dashboard',1.65,.18,.55,0,.22,.82,trim);dash.parent=interior;
+const wheelView=MeshBuilder.CreateTorus('steering wheel',{diameter:.34,thickness:.035,tessellation:32},scene);wheelView.parent=interior;wheelView.position.set(-.38,.38,.58);wheelView.rotation.x=Math.PI/2-.35;wheelView.material=trim;
+const hoodView=rounded('visible hood',1.75,.17,1.3);hoodView.parent=interior;hoodView.position.set(0,.24,1.5);hoodView.material=metal;
+interior.setEnabled(false);
 engine.runRenderLoop(()=>{
 const dt=Math.min(engine.getDeltaTime()/1000,.05);
 const throttle=keys.has('w')||keys.has('arrowup'),brake=keys.has('s')||keys.has('arrowdown'),slide=keys.has(' ');
@@ -105,8 +110,11 @@ pitch+=(-acceleration*.006-pitch)*(1-Math.exp(-dt*5));
 car.rotation.set(pitch,heading,roll);
 for(const wheel of wheels)wheel.rotate(Vector3.Up(),speed*dt/.36);
 const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
-const target=car.position.add(f.scale(cockpit?1:-7.5)).add(new Vector3(0,cockpit?1:2.8,0));
+const visuals=externalVisuals.length?externalVisuals:originalVisuals;
+for(const m of visuals)m.isVisible=!cockpit;
+interior.setEnabled(cockpit);
+const target=cockpit?car.position.add(right.scale(-.38)).add(f.scale(.05)).add(new Vector3(0,.69,0)):car.position.add(f.scale(-7.5)).add(new Vector3(0,2.8,0));
 camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
-camera.setTarget(car.position.add(f.scale(cockpit?30:5)).add(new Vector3(0,1,0)));
+camera.setTarget(cockpit?target.add(f.scale(30)):car.position.add(f.scale(5)).add(new Vector3(0,1,0)));
 hud.textContent=Math.round(velocity.length()*3.6)+' km/h | '+Math.round(engine.getFps())+' FPS | DAMAGE '+damage+'%'+(Math.abs(lateral)>2?' | SLIDE':'');
 if(audio&&osc&&engineGain&&windGain&&filter){const t=audio.currentTime;osc.frequency.setTargetAtTime(38+Math.abs(speed)*3,t,.12);filter.frequency.setTargetAtTime(250+Math.abs(speed)*18,t,.12);engineGain.gain.setTargetAtTime(throttle?.11:.05,t,.12);windGain.gain.setTargetAtTime(Math.min(.075,velocity.length()*.0022),t,.15);}scene.render();});window.addEventListener('resize',()=>engine.resize());
