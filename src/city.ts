@@ -19,7 +19,7 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
   asphaltPBR.albedoColor=new Color3(.48,.49,.50);
   asphaltPBR.metallic=0;asphaltPBR.roughness=.92;
   const roadTex=new DynamicTexture('asphalt mineral grain',512,scene,false);
-  const ctx=roadTex.getContext(),image=ctx.createImageData(512,512),pixels=image.data;
+  const ctx=roadTex.getContext(),image=ctx.getImageData(0,0,512,512),pixels=image.data;
   const noise=seeded(9572);
   for(let p=0;p<pixels.length;p+=4){
     const n=43+Math.floor(noise()*26);
