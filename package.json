@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node -e \"const fs=require('fs');fs.mkdirSync('public/models',{recursive:true});fetch('https://models.vinish.dev/realistic-cars/executive-sedan.glb').then(async r=>{if(!r.ok)throw Error('GLB HTTP '+r.status);const b=Buffer.from(await r.arrayBuffer());if(b.toString('ascii',0,4)!=='glTF')throw Error('Invalid GLB');fs.writeFileSync('public/models/executive-sedan.glb',b)}).catch(e=>{console.error(e);process.exitCode=1})\" && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
