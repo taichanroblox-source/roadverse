@@ -13,9 +13,36 @@ box('terrain',1000,.2,1000,0,-.12,0,grass);box('road',12,.04,900,0,0,0,asphalt);
 for(let z=-440;z<450;z+=12)box('stripe',.13,.01,5,0,.026,z,white);
 const car=box('body',1.9,.65,4.3,2.8,.75,0,paint);shadows.addShadowCaster(car);
 const cabin=box('cabin',1.65,.65,2,0,.55,-.2,glass);cabin.parent=car;shadows.addShadowCaster(cabin);
-for(const x of [-.95,.95])for(const z of [-1.35,1.35]){const wheel=MeshBuilder.CreateCylinder('wheel',{diameter:.72,height:.28,tessellation:24},scene);wheel.rotation.z=Math.PI/2;wheel.parent=car;wheel.position.set(x,-.35,z);wheel.material=rubber;shadows.addShadowCaster(wheel);}
-const keys=new Set<string>();let cockpit=false,speed=0;
+const wheels:any[]=[];
+for(const x of [-.95,.95])for(const z of [-1.35,1.35]){const wheel=MeshBuilder.CreateCylinder('wheel',{diameter:.72,height:.28,tessellation:24},scene);wheel.rotation.z=Math.PI/2;wheel.parent=car;wheel.position.set(x,-.35,z);wheel.material=rubber;shadows.addShadowCaster(wheel);wheels.push(wheel);}
+const keys=new Set<string>();let cockpit=false,speed=0;let velocity=Vector3.Zero(),turn=0,heading=0,roll=0,pitch=0;
 window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys.add(k);if(k==='c'&&!e.repeat)cockpit=!cockpit;});
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());
 const hud=document.querySelector('#hud')!;
-engine.runRenderLoop(()=>{const dt=Math.min(engine.getDeltaTime()/1000,.05);const throttle=keys.has('w')||keys.has('arrowup');const brake=keys.has('s')||keys.has('arrowdown');const steer=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));speed+=((throttle?5:0)-(brake?8:0)-speed*.16)*dt;speed=Math.max(-5,Math.min(35,speed));if(keys.has(' '))speed*=Math.exp(-5*dt);car.rotation.y+=steer*Math.min(Math.abs(speed)/4,1)*Math.sign(speed)*dt*.65;const f=new Vector3(Math.sin(car.rotation.y),0,Math.cos(car.rotation.y));car.position.addInPlace(f.scale(speed*dt));car.position.x=Math.max(-490,Math.min(490,car.position.x));car.position.z=Math.max(-490,Math.min(490,car.position.z));const target=car.position.add(f.scale(cockpit?1:-9)).add(new Vector3(0,cockpit?1:4,0));camera.position=Vector3.Lerp(camera.position,target,cockpit?1:Math.min(1,dt*6));camera.setTarget(car.position.add(f.scale(cockpit?30:5)).add(new Vector3(0,1,0)));hud.textContent=Math.round(Math.abs(speed)*3.6)+' km/h | '+Math.round(engine.getFps())+' FPS';scene.render();});window.addEventListener('resize',()=>engine.resize());
+engine.runRenderLoop(()=>{
+const dt=Math.min(engine.getDeltaTime()/1000,.05);
+const throttle=keys.has('w')||keys.has('arrowup'),brake=keys.has('s')||keys.has('arrowdown'),slide=keys.has(' ');
+const steer=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+turn+=(steer-turn)*(1-Math.exp(-dt*5));
+const forward=new Vector3(Math.sin(heading),0,Math.cos(heading));
+const right=new Vector3(Math.cos(heading),0,-Math.sin(heading));
+speed=Vector3.Dot(velocity,forward);
+const lateral=Vector3.Dot(velocity,right);
+const acceleration=(throttle?5:0)-(brake?8:0);
+velocity.addInPlace(forward.scale(acceleration*dt));
+velocity.scaleInPlace(Math.exp(-dt*(slide?1.2:.15)));
+velocity.subtractInPlace(right.scale(lateral*(1-Math.exp(-dt*(slide?1.5:7)))));
+if(velocity.length()>35)velocity.normalize().scaleInPlace(35);
+heading+=turn*Math.min(Math.abs(speed)/5,1)*Math.sign(speed)*dt*.55;
+car.position.addInPlace(velocity.scale(dt));
+for(const axis of ['x','z'] as const){if(Math.abs(car.position[axis])>490){car.position[axis]=Math.sign(car.position[axis])*490;velocity[axis]=0;}}
+roll+=(-turn*Math.min(Math.abs(speed)/20,1)*.08-roll)*(1-Math.exp(-dt*6));
+pitch+=(-acceleration*.006-pitch)*(1-Math.exp(-dt*5));
+car.rotation.set(pitch,heading,roll);
+for(const wheel of wheels)wheel.rotate(Vector3.Up(),speed*dt/.36);
+const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
+const target=car.position.add(f.scale(cockpit?1:-9)).add(new Vector3(0,cockpit?1:4,0));
+camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
+camera.setTarget(car.position.add(f.scale(cockpit?30:5)).add(new Vector3(0,1,0)));
+hud.textContent=Math.round(velocity.length()*3.6)+' km/h | '+Math.round(engine.getFps())+' FPS'+(Math.abs(lateral)>2?' | SLIDE':'');
+scene.render();});window.addEventListener('resize',()=>engine.resize());
