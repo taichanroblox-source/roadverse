@@ -12,8 +12,8 @@ function mat(n:string,r:number,g:number,b:number){const m=new StandardMaterial(n
 const grass=mat('grass',.25,.43,.22), asphalt=mat('asphalt',.12,.13,.15), white=mat('mark',.95,.95,.9), paint=mat('paint',.16,.32,.58), glass=mat('glass',.12,.18,.23), rubber=mat('rubber',.04,.04,.04);
 function box(n:string,w:number,h:number,d:number,x:number,y:number,z:number,m:StandardMaterial|PBRMaterial){const b=MeshBuilder.CreateBox(n,{width:w,height:h,depth:d},scene);b.position.set(x,y,z);b.material=m;b.receiveShadows=true;return b;}
 function texture(name:string,base:string,grain:number){const t=new DynamicTexture(name,512,scene,false);const c=t.getContext();c.fillStyle=base;c.fillRect(0,0,512,512);let seed=17;for(let i=0;i<18000;i++){seed=(seed*16807)%2147483647;const x=seed%512;seed=(seed*16807)%2147483647;const y=seed%512;c.fillStyle=i%2?'rgba(255,255,255,.10)':'rgba(0,0,0,.15)';c.fillRect(x,y,grain,grain);}t.update();return t;}
-asphalt.diffuseTexture=texture('road grain','#34363a',2);asphalt.diffuseTexture.uScale=4;asphalt.diffuseTexture.vScale=180;
-grass.diffuseTexture=texture('grass grain','#526b38',3);grass.diffuseTexture.uScale=100;grass.diffuseTexture.vScale=100;
+const roadGrain=texture('road grain','#34363a',2);roadGrain.uScale=4;roadGrain.vScale=180;asphalt.diffuseTexture=roadGrain;
+const grassGrain=texture('grass grain','#526b38',3);grassGrain.uScale=100;grassGrain.vScale=100;grass.diffuseTexture=grassGrain;
 const metal=new PBRMaterial('metallic blue',scene);metal.albedoColor=new Color3(.29,.33,.37);metal.metallic=.35;metal.roughness=.25;
 const trim=mat('trim',.06,.07,.08),lamp=mat('lamp',.95,.95,.82),tail=mat('tail',.65,.025,.02);lamp.emissiveColor=new Color3(.35,.35,.25);tail.emissiveColor=new Color3(.3,.01,.01);
 box('terrain',1000,.2,1000,0,-.22,0,grass);
