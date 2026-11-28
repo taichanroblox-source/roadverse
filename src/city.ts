@@ -1,4 +1,4 @@
-import { Scene, MeshBuilder, StandardMaterial, PBRMaterial, Color3, DynamicTexture, Vector3, Mesh, InstancedMesh, ShadowGenerator, TransformNode } from '@babylonjs/core';
+import { Scene, MeshBuilder, StandardMaterial, Color3, Vector3, ShadowGenerator, TransformNode, Matrix, Quaternion } from '@babylonjs/core';
 
 export type Collider = { x:number; z:number; w:number; d:number };
 type SeedRandom = () => number;
@@ -23,10 +23,15 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
     greenery=material('urban tree leaves','#55704e'),trunkMat=material('urban tree bark','#55443b'),signalDark=material('traffic light housing','#282d30'),
     red=material('traffic signal red','#a13b35'),green=material('traffic signal green','#239c85'),roof=material('flat roof','#777975');
 
+  // Batch non-interactive city cubes by material into GPU thin instances. Tens of thousands
+  // of individual Babylon meshes would otherwise overwhelm draw-call performance.
+  const batches=new Map<string,{material:StandardMaterial,cast:boolean,transforms:number[]}>();
   function box(name:string,w:number,h:number,d:number,x:number,y:number,z:number,mat:StandardMaterial,cast=false) {
-    const mesh=MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
-    mesh.position.set(x,y,z);mesh.material=mat;mesh.parent=parent;mesh.receiveShadows=true;
-    if(cast)shadows.addShadowCaster(mesh);return mesh;
+    const key=mat.name+'|'+(cast?'shadow':'plain');
+    let b=batches.get(key);
+    if(!b){b={material:mat,cast,transforms:[]};batches.set(key,b);}
+    const transform=Matrix.Compose(new Vector3(w,h,d),Quaternion.Identity(),new Vector3(x,y,z));
+    for(const number of transform.m)b.transforms.push(number);
   }
   function planes(n:string,w:number,d:number,x:number,y:number,z:number,m:StandardMaterial) {
     return box(n,w,.018,d,x,y,z,m);
@@ -93,7 +98,7 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
   // Main-road buildings never extend into the street. These colliders are used by the existing driving physics.
   function makeBuilding(x:number,z:number,w:number,d:number,levels:number,index:number) {
     const h=levels*3.05,wall=walls[index%walls.length];
-    const building=box('building solid '+index,w,h,d,x,h/2,z,wall,true);
+    box('building solid '+index,w,h,d,x,h/2,z,wall,Math.abs(x)<150&&Math.abs(z)<165);
     obstacles.push({x,z,w,d});
     box('parapet roof '+index,w+.15,.43,d+.15,x,h+.2,z,roof);
     const rows=Math.min(levels,9), cols=Math.max(2,Math.floor(w/2.7));
@@ -123,7 +128,6 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
       box('side window frame',.09,1.6,1.35,xx,yy,zz,frames);
       box('side window glass',.1,1.38,1.19,xx+face*.04,yy,zz,glass);
     }
-    return building;
   }
   let buildingId=0;
   const bands=[[-485,-365],[-355,-245],[-235,-125],[-115,-5],[5,115],[125,235],[245,355],[365,485]];
@@ -180,6 +184,14 @@ export function createCity(scene:Scene, shadows:ShadowGenerator, obstacles:Colli
       box('streetlight arm',1.3,.11,.13,x-s*.54,6.96,z,steel);
       box('streetlight LED',.75,.06,.25,x-s*1,6.87,z,lantern);
     }
+  }
+  // One draw call per material / shadow group; the matrix buffer stores varied
+  // scales and placements. Shadow casting is limited to the core city for performance.
+  for(const [key,batch] of batches) {
+    const mesh=MeshBuilder.CreateBox('batched city '+key,{size:1},scene);
+    mesh.material=batch.material;mesh.receiveShadows=true;
+    mesh.thinInstanceSetBuffer('matrix',new Float32Array(batch.transforms),16,true);
+    if(batch.cast)shadows.addShadowCaster(mesh);
   }
   // Ground slabs unify all peripheral sections so that gaps do not reveal a void.
   const ground=material('urban ground','#6a706c');
