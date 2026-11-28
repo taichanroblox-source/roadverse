@@ -1,0 +1,21 @@
+import {Engine,Scene,Vector3,Color3,Color4,MeshBuilder,StandardMaterial,HemisphericLight,DirectionalLight,ShadowGenerator,FreeCamera} from '@babylonjs/core';
+const canvas=document.querySelector<HTMLCanvasElement>('#game')!;
+const engine=new Engine(canvas,true);
+const scene=new Scene(engine);scene.clearColor=new Color4(.55,.73,.88,1);
+const camera=new FreeCamera('camera',new Vector3(0,5,-10),scene);camera.minZ=.1;
+new HemisphericLight('sky',new Vector3(0,1,0),scene).intensity=.8;
+const sun=new DirectionalLight('sun',new Vector3(-.5,-1,.4),scene);sun.position=new Vector3(40,80,-40);sun.intensity=1.6;
+const shadows=new ShadowGenerator(2048,sun);shadows.useBlurExponentialShadowMap=true;
+function mat(n:string,r:number,g:number,b:number){const m=new StandardMaterial(n,scene);m.diffuseColor=new Color3(r,g,b);return m;}
+const grass=mat('grass',.25,.43,.22), asphalt=mat('asphalt',.12,.13,.15), white=mat('mark',.95,.95,.9), paint=mat('paint',.16,.32,.58), glass=mat('glass',.12,.18,.23), rubber=mat('rubber',.04,.04,.04);
+function box(n:string,w:number,h:number,d:number,x:number,y:number,z:number,m:StandardMaterial){const b=MeshBuilder.CreateBox(n,{width:w,height:h,depth:d},scene);b.position.set(x,y,z);b.material=m;b.receiveShadows=true;return b;}
+box('terrain',1000,.2,1000,0,-.12,0,grass);box('road',12,.04,900,0,0,0,asphalt);
+for(let z=-440;z<450;z+=12)box('stripe',.13,.01,5,0,.026,z,white);
+const car=box('body',1.9,.65,4.3,2.8,.75,0,paint);shadows.addShadowCaster(car);
+const cabin=box('cabin',1.65,.65,2,0,.55,-.2,glass);cabin.parent=car;shadows.addShadowCaster(cabin);
+for(const x of [-.95,.95])for(const z of [-1.35,1.35]){const wheel=MeshBuilder.CreateCylinder('wheel',{diameter:.72,height:.28,tessellation:24},scene);wheel.rotation.z=Math.PI/2;wheel.parent=car;wheel.position.set(x,-.35,z);wheel.material=rubber;shadows.addShadowCaster(wheel);}
+const keys=new Set<string>();let cockpit=false,speed=0;
+window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys.add(k);if(k==='c'&&!e.repeat)cockpit=!cockpit;});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());
+const hud=document.querySelector('#hud')!;
+engine.runRenderLoop(()=>{const dt=Math.min(engine.getDeltaTime()/1000,.05);const throttle=keys.has('w')||keys.has('arrowup');const brake=keys.has('s')||keys.has('arrowdown');const steer=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));speed+=((throttle?5:0)-(brake?8:0)-speed*.16)*dt;speed=Math.max(-5,Math.min(35,speed));if(keys.has(' '))speed*=Math.exp(-5*dt);car.rotation.y+=steer*Math.min(Math.abs(speed)/4,1)*Math.sign(speed)*dt*.65;const f=new Vector3(Math.sin(car.rotation.y),0,Math.cos(car.rotation.y));car.position.addInPlace(f.scale(speed*dt));car.position.x=Math.max(-490,Math.min(490,car.position.x));car.position.z=Math.max(-490,Math.min(490,car.position.z));const target=car.position.add(f.scale(cockpit?1:-9)).add(new Vector3(0,cockpit?1:4,0));camera.position=Vector3.Lerp(camera.position,target,cockpit?1:Math.min(1,dt*6));camera.setTarget(car.position.add(f.scale(cockpit?30:5)).add(new Vector3(0,1,0)));hud.textContent=Math.round(Math.abs(speed)*3.6)+' km/h | '+Math.round(engine.getFps())+' FPS';scene.render();});window.addEventListener('resize',()=>engine.resize());
