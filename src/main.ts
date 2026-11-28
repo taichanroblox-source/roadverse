@@ -57,7 +57,7 @@ const originalVisuals=[car,...car.getChildMeshes()];let externalVisuals:any[]=[]
 let sedanLoaded=false;
 const sedanWheels: {node:TransformNode,baseY:number,side:number,front:boolean}[]=[];
 let sedanRoll=0;
-SceneLoader.ImportMeshAsync('', 'https://models.vinish.dev/realistic-cars/', 'executive-sedan.glb',scene).then(result=>{
+SceneLoader.ImportMeshAsync('', '/models/', 'executive-sedan.glb',scene).then(result=>{
  const pivot=new TransformNode('Executive Sedan',scene);pivot.parent=car;pivot.position.y=-.75;
  for(const n of [...result.meshes,...result.transformNodes])if(!n.parent)n.parent=pivot;
  const nodes=[...result.meshes,...result.transformNodes];
@@ -69,7 +69,7 @@ SceneLoader.ImportMeshAsync('', 'https://models.vinish.dev/realistic-cars/', 'ex
  for(const m of originalVisuals)m.isVisible=false;
  sedanLoaded=true;
  const credit=document.createElement('a');credit.textContent='Executive Sedan by vinish.dev · CC BY 4.0';credit.href='https://vinish.dev/free-3d-models/realistic-cars';credit.target='_blank';credit.rel='noopener';credit.style.cssText='position:fixed;bottom:8px;right:12px;color:white;background:#0009;padding:5px;font:11px sans-serif;z-index:20';document.body.appendChild(credit);
-}).catch(e=>console.warn('Sedan unavailable; using fallback',e));
+}).catch(e=>(()=>{console.error('Sedan unavailable',e);const msg=document.createElement('div');msg.textContent='3Dモデル読み込み失敗: '+String(e);msg.style.cssText='position:fixed;top:8px;left:8px;background:#222;color:white;padding:10px;z-index:100';document.body.appendChild(msg);})());
 let audio:AudioContext|undefined,osc:OscillatorNode|undefined,engineGain:GainNode|undefined,windGain:GainNode|undefined,filter:BiquadFilterNode|undefined;
 function startAudio(){if(audio){void audio.resume();return;}audio=new AudioContext();osc=audio.createOscillator();osc.type='triangle';engineGain=audio.createGain();engineGain.gain.value=0;filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=350;osc.connect(filter).connect(engineGain).connect(audio.destination);osc.start();const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const low=audio.createBiquadFilter();low.type='lowpass';low.frequency.value=500;windGain=audio.createGain();windGain.gain.value=0;noise.connect(low).connect(windGain).connect(audio.destination);noise.start();void audio.resume();}
 window.addEventListener('pointerdown',startAudio);window.addEventListener('keydown',startAudio);
