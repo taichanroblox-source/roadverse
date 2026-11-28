@@ -42,7 +42,8 @@ probe.renderList=scene.meshes.filter(m=>m!==car&&!m.isDescendantOf(car)&&m.isVis
 probe.attachToMesh(car);
 metal.reflectionTexture=probe.cubeTexture;
 metal.clearCoat.isEnabled=true;
-metal.clearCoat.intensity=.8;
+metal.clearCoat.intensity=.9;
+metal.clearCoat.roughness=.16;
 const originalVisuals=[car,...car.getChildMeshes()];let externalVisuals:any[]=[];
 const modelStatus=document.createElement('div');modelStatus.style.cssText='position:fixed;top:12px;right:12px;background:#111d;color:white;padding:10px;font:13px sans-serif;z-index:9999';modelStatus.textContent='RV sedan-fix-2 | Loading GLB…';document.body.appendChild(modelStatus);
 let sedanLoaded=false;
@@ -83,24 +84,37 @@ const dt=Math.min(engine.getDeltaTime()/1000,.05);
 const throttle=keys.has('w')||keys.has('arrowup'),brake=keys.has('s')||keys.has('arrowdown'),slide=keys.has(' ');
 const steer=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
 turn+=(steer-turn)*(1-Math.exp(-dt*5));
-const forward=new Vector3(Math.sin(heading),0,Math.cos(heading));
-const right=new Vector3(Math.cos(heading),0,-Math.sin(heading));
+let forward=new Vector3(Math.sin(heading),0,Math.cos(heading));
+let right=new Vector3(Math.cos(heading),0,-Math.sin(heading));
+let acceleration=0;
+const physicsSteps=Math.max(1,Math.ceil(dt*120)), h=dt/physicsSteps;
+for(let i=0;i<physicsSteps;i++){
+ forward=new Vector3(Math.sin(heading),0,Math.cos(heading));
+ right=new Vector3(Math.cos(heading),0,-Math.sin(heading));
+ speed=Vector3.Dot(velocity,forward);
+ const slip=Vector3.Dot(velocity,right);
+ const drive=throttle?3.6:0;
+ const braking=brake?Math.min(Math.abs(speed)/Math.max(h,.001),6)*Math.sign(speed):0;
+ acceleration=drive-braking-.018*speed*Math.abs(speed)-.12*Math.sign(speed);
+ if(brake&&Math.abs(speed)<.15&&!throttle)velocity.setAll(0);
+ else velocity.addInPlace(forward.scale(acceleration*h));
+ velocity.subtractInPlace(right.scale(slip*(1-Math.exp(-h*(slide?2:9)))));
+ heading+=Math.tan(turn*.48/(1+Math.abs(speed)*.035))*speed/2.85*h;
+}
+forward=new Vector3(Math.sin(heading),0,Math.cos(heading));
+right=new Vector3(Math.cos(heading),0,-Math.sin(heading));
 speed=Vector3.Dot(velocity,forward);
 const lateral=Vector3.Dot(velocity,right);
-const acceleration=(throttle?5:0)-(brake?8:0);
-velocity.addInPlace(forward.scale(acceleration*dt));
-velocity.scaleInPlace(Math.exp(-dt*(slide?1.2:.15)));
-velocity.subtractInPlace(right.scale(lateral*(1-Math.exp(-dt*(slide?1.5:7)))));
-if(velocity.length()>35)velocity.normalize().scaleInPlace(35);
-heading+=turn*Math.min(Math.abs(speed)/5,1)*Math.sign(speed)*dt*.55;
 const previous=car.position.clone();
 const axes=[new Vector3(1,0,0),new Vector3(0,0,1),new Vector3(Math.cos(heading),0,-Math.sin(heading)),new Vector3(Math.sin(heading),0,Math.cos(heading))];
 function contact(pos:Vector3,o:{x:number,z:number,w:number,d:number}){const delta=new Vector3(pos.x-o.x,0,pos.z-o.z);let depth=Infinity,normal=Vector3.Zero();for(const axis of axes){const radius=(sedanLoaded?1.085:.95)*Math.abs(Vector3.Dot(axis,axes[2]))+(sedanLoaded?2.505:2.15)*Math.abs(Vector3.Dot(axis,axes[3]));const obstacle=o.w/2*Math.abs(axis.x)+o.d/2*Math.abs(axis.z);const projection=Vector3.Dot(delta,axis);const overlap=radius+obstacle-Math.abs(projection);if(overlap<=0)return null;if(overlap<depth){depth=overlap;normal=axis.scale(projection>=0?1:-1);}}return {depth,normal};}
 const steps=Math.max(1,Math.ceil(velocity.length()*dt/.15));
 for(let step=0;step<steps;step++){car.position.addInPlace(velocity.scale(dt/steps));for(const o of obstacles){if(Math.abs(car.position.x-o.x)>o.w*.5+3||Math.abs(car.position.z-o.z)>o.d*.5+4)continue;const hit=contact(car.position,o);if(!hit)continue;car.position.addInPlace(hit.normal.scale(hit.depth+.002));const inward=Vector3.Dot(velocity,hit.normal);if(inward<0){if(inward<-1){const lx=-Vector3.Dot(hit.normal,axes[2]),lz=-Vector3.Dot(hit.normal,axes[3]);dent(lx*.95,lz*2.15);}velocity.subtractInPlace(hit.normal.scale(inward));}}}
 for(const axis of ['x','z'] as const){if(Math.abs(car.position[axis])>490){car.position[axis]=Math.sign(car.position[axis])*490;velocity[axis]=0;}}
-roll+=(-turn*Math.min(Math.abs(speed)/20,1)*.08-roll)*(1-Math.exp(-dt*6));
-pitch+=(-acceleration*.006-pitch)*(1-Math.exp(-dt*5));
+const rollTarget=-turn*Math.min(Math.abs(speed)/15,1)*.055;
+const pitchTarget=-acceleration*.008;
+roll+=(rollTarget-roll)*(1-Math.exp(-dt*5));
+pitch+=(pitchTarget-pitch)*(1-Math.exp(-dt*5));
 car.rotation.set(pitch,heading,roll);
 for(const wheel of wheels)wheel.rotate(Vector3.Up(),speed*dt/.36);
 const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
