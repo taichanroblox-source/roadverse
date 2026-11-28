@@ -103,6 +103,14 @@ const interior=new TransformNode('cockpit interior',scene);interior.parent=car;
 const dash=box('dashboard',1.65,.18,.55,0,.22,.82,trim);dash.parent=interior;
 const wheelView=MeshBuilder.CreateTorus('steering wheel',{diameter:.34,thickness:.035,tessellation:32},scene);wheelView.parent=interior;wheelView.position.set(-.38,.38,.58);wheelView.rotation.x=Math.PI/2-.35;wheelView.material=trim;
 const hoodView=rounded('visible hood',1.75,.17,1.3);hoodView.parent=interior;hoodView.position.set(0,.24,1.5);hoodView.material=metal;
+const armMat=mat('driver sleeves',.12,.15,.19), handMat=mat('driver hands',.65,.43,.31);
+const arms=[-1,1].map(side=>{
+ const arm=MeshBuilder.CreateCylinder('driver forearm',{diameter:.095,height:1,tessellation:16},scene);arm.parent=interior;arm.material=armMat;
+ const hand=MeshBuilder.CreateSphere('driver hand',{diameter:.105,segments:12},scene);hand.parent=interior;hand.material=handMat;
+ return {side,arm,hand};
+});
+const skidMat=mat('rubber marks',.045,.045,.045);skidMat.alpha=.65;
+const marks:Mesh[]=[];let markTime=0;
 interior.setEnabled(false);
 engine.runRenderLoop(()=>{
 const dt=Math.min(engine.getDeltaTime()/1000,.05);
@@ -156,7 +164,25 @@ for(const wheel of wheels)wheel.rotate(Vector3.Up(),speed*dt/.36);
 const f=new Vector3(Math.sin(heading),0,Math.cos(heading));
 const visuals=externalVisuals.length?externalVisuals:originalVisuals;
 for(const m of visuals)m.isVisible=sedanLoaded||!cockpit;
-interior.setEnabled(cockpit&&!sedanLoaded);sedanRoll+=speed*dt/.345;for(const [i,w] of sedanWheels.entries()){w.node.rotation.set(wheelSpin[i]*w.side,w.baseY+(w.front?turn*.35:0),0);}
+interior.setEnabled(cockpit);
+wheelView.rotation.z=-turn*1.25;
+for(const {side,arm,hand} of arms){
+ const angle=(side<0?Math.PI:0)-turn*1.25;
+ const grip=new Vector3(-.38+Math.cos(angle)*.16,.38+Math.sin(angle)*.14,.58);
+ const elbow=new Vector3(-.38+side*.23,.08,.12);
+ hand.position.copyFrom(grip);arm.position.copyFrom(grip.add(elbow).scale(.5));
+ const delta=grip.subtract(elbow);arm.scaling.y=delta.length();arm.rotationQuaternion=null;arm.rotation.x=Math.atan2(delta.z,delta.y);arm.rotation.z=-Math.atan2(delta.x,Math.hypot(delta.y,delta.z));
+}
+markTime+=dt;
+if(markTime>.065&&(slide||Math.abs(lateral)>1.8||(brake&&Math.abs(speed)>7))&&Math.abs(speed)>2){
+ markTime=0;
+ for(const side of [-1,1]){
+ const pos=car.position.add(right.scale(side*.83)).subtract(forward.scale(1.35));
+ const mark=MeshBuilder.CreateGround('skid',{width:.19,height:Math.max(.22,Math.abs(speed)*.065)},scene);
+ mark.position.set(pos.x,.018,pos.z);mark.rotation.y=heading;mark.material=skidMat;marks.push(mark);
+ }
+ while(marks.length>600)marks.shift()!.dispose();
+}sedanRoll+=speed*dt/.345;for(const [i,w] of sedanWheels.entries()){w.node.rotation.set(wheelSpin[i]*w.side,w.baseY+(w.front?turn*.35:0),0);}
 const target=cockpit?car.position.add(right.scale(-.38)).add(f.scale(.05)).add(new Vector3(0,.69,0)):car.position.add(f.scale(-7.5)).add(new Vector3(0,2.8,0));
 camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
 camera.setTarget(cockpit?target.add(f.scale(30)):car.position.add(f.scale(5)).add(new Vector3(0,1,0)));
