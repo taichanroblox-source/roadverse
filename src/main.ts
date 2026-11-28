@@ -103,11 +103,17 @@ const interior=new TransformNode('cockpit interior',scene);interior.parent=car;
 const dash=box('dashboard',1.65,.18,.55,0,.22,.82,trim);dash.parent=interior;
 const wheelView=MeshBuilder.CreateTorus('steering wheel',{diameter:.34,thickness:.035,tessellation:32},scene);wheelView.parent=interior;wheelView.position.set(-.38,.38,.58);wheelView.rotation.x=Math.PI/2-.35;wheelView.material=trim;
 const hoodView=rounded('visible hood',1.75,.17,1.3);hoodView.parent=interior;hoodView.position.set(0,.24,1.5);hoodView.material=metal;
+const gaugeTexture=new DynamicTexture('instrument cluster',{width:512,height:256},scene,false);
+const gaugeMaterial=new StandardMaterial('instrument display',scene);gaugeMaterial.diffuseTexture=gaugeTexture;gaugeMaterial.emissiveTexture=gaugeTexture;
+const gauge=MeshBuilder.CreatePlane('instrument cluster',{width:.48,height:.24},scene);gauge.parent=interior;gauge.position.set(-.38,.39,.86);gauge.rotation.y=Math.PI;gauge.material=gaugeMaterial;
+let gaugeTime=0;
 const armMat=mat('driver sleeves',.12,.15,.19), handMat=mat('driver hands',.65,.43,.31);
 const arms=[-1,1].map(side=>{
  const arm=MeshBuilder.CreateCylinder('driver forearm',{diameter:.095,height:1,tessellation:16},scene);arm.parent=interior;arm.material=armMat;
  const hand=MeshBuilder.CreateSphere('driver hand',{diameter:.105,segments:12},scene);hand.parent=interior;hand.material=handMat;
- return {side,arm,hand};
+ const upper=MeshBuilder.CreateCylinder('upper arm',{diameter:.12,height:1,tessellation:20},scene);upper.parent=interior;upper.material=armMat;
+ const fingers=Array.from({length:4},(_,i)=>{const finger=MeshBuilder.CreateCapsule('finger',{radius:.012,height:.055,tessellation:12},scene);finger.parent=hand;finger.position.set((i-1.5)*.022,.035,.025);finger.material=handMat;return finger;});
+ return {side,arm,hand,upper,fingers};
 });
 const skidMat=mat('rubber marks',.045,.045,.045);skidMat.alpha=.65;
 const marks:Mesh[]=[];let markTime=0;
@@ -166,13 +172,19 @@ const visuals=externalVisuals.length?externalVisuals:originalVisuals;
 for(const m of visuals)m.isVisible=sedanLoaded||!cockpit;
 interior.setEnabled(cockpit);
 wheelView.rotation.z=-turn*1.25;
-for(const {side,arm,hand} of arms){
+for(const {side,arm,hand,upper} of arms){
  const angle=(side<0?Math.PI:0)-turn*1.25;
  const grip=new Vector3(-.38+Math.cos(angle)*.16,.38+Math.sin(angle)*.14,.58);
- const elbow=new Vector3(-.38+side*.23,.08,.12);
+ const shoulder=new Vector3(-.38+side*.19,.24,-.18);
+ const reach=grip.subtract(shoulder),distance=Math.max(.001,reach.length()),axis=reach.scale(1/distance);
+ const bend=new Vector3(side*.65,-1,0);bend.subtractInPlace(axis.scale(Vector3.Dot(bend,axis)));bend.normalize();
+ const elbow=shoulder.add(axis.scale(distance*.5)).add(bend.scale(Math.sqrt(Math.max(.002,.36**2-distance**2*.25))));
+ const u=elbow.subtract(shoulder);upper.position.copyFrom(elbow.add(shoulder).scale(.5));upper.scaling.y=u.length();upper.rotation.x=Math.atan2(u.z,u.y);upper.rotation.z=-Math.atan2(u.x,Math.hypot(u.y,u.z));
  hand.position.copyFrom(grip);arm.position.copyFrom(grip.add(elbow).scale(.5));
  const delta=grip.subtract(elbow);arm.scaling.y=delta.length();arm.rotationQuaternion=null;arm.rotation.x=Math.atan2(delta.z,delta.y);arm.rotation.z=-Math.atan2(delta.x,Math.hypot(delta.y,delta.z));
 }
+gaugeTime+=dt;
+if(cockpit&&gaugeTime>.08){gaugeTime=0;const ctx=gaugeTexture.getContext();ctx.fillStyle='#10151c';ctx.fillRect(0,0,512,256);ctx.fillStyle='#fff';ctx.font='bold 74px sans-serif';ctx.fillText(String(Math.round(Math.abs(speed)*3.6)),35,110);ctx.font='24px sans-serif';ctx.fillText('km/h',45,145);const rpm=Math.min(6500,800+Math.abs(speed)*135+(throttle?500:0));ctx.fillText(Math.round(rpm)+' RPM (sim)',265,110);ctx.fillStyle='#51c8ff';ctx.fillRect(265,135,210*rpm/6500,12);gaugeTexture.update();}
 markTime+=dt;
 if(markTime>.065&&(slide||Math.abs(lateral)>1.8||(brake&&Math.abs(speed)>7))&&Math.abs(speed)>2){
  markTime=0;
@@ -182,7 +194,7 @@ if(markTime>.065&&(slide||Math.abs(lateral)>1.8||(brake&&Math.abs(speed)>7))&&Ma
  mark.position.set(pos.x,.018,pos.z);mark.rotation.y=heading;mark.material=skidMat;marks.push(mark);
  }
  while(marks.length>600)marks.shift()!.dispose();
-}sedanRoll+=speed*dt/.345;for(const [i,w] of sedanWheels.entries()){w.node.rotation.set(wheelSpin[i]*w.side,w.baseY+(w.front?turn*.35:0),0);}
+}sedanRoll+=speed*dt/.345;for(const [i,w] of sedanWheels.entries()){w.node.rotation.set(wheelSpin[i]*w.side,w.baseY-(w.front?turn*.35:0),0);}
 const target=cockpit?car.position.add(right.scale(-.38)).add(f.scale(.05)).add(new Vector3(0,.69,0)):car.position.add(f.scale(-7.5)).add(new Vector3(0,2.8,0));
 camera.position=Vector3.Lerp(camera.position,target,cockpit?1:1-Math.exp(-dt*5));
 camera.setTarget(cockpit?target.add(f.scale(30)):car.position.add(f.scale(5)).add(new Vector3(0,1,0)));
